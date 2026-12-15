@@ -1,0 +1,30 @@
+Tasks scheduled: 3
+
+13:59:
+Due Date: 1
+Due Time: task4
+Estimated Time: 0.000000
+Time Spent: 1.000000
+Remaining Time: 0.000000
+Dependent on: task3
+Do Before: 23:59
+
+task1:
+Due Date: 12/01/2026
+Due Time: 23:59
+Estimated Time: 1.000000
+Time Spent: 12.000000
+Remaining Time: 0.000000
+Dependent on: 
+Do Before: task2
+
+task5:
+Due Date: 12/11/2026
+Due Time: 23:59
+Estimated Time: 1.000000
+Time Spent: 0.000000
+Remaining Time: 1.000000
+Dependent on: 
+Do Before: 
+
+Unused session time: 1.000000 hours

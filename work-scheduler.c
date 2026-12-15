@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
+#include <unistd.h>
 #include <time.h>
 
 #define MAX_ARGS 7
@@ -14,19 +15,110 @@ pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
 typedef struct task{
     char taskName[MAX_LINE];
-    char dueDate[MAX_LINE];
-    char dueTime[MAX_LINE];
+    char dueDateInput[MAX_LINE];
+    char dueTimeInput[MAX_LINE];
     double estTimeToComp;
-    char dependentOn[MAX_LINE];
-    char doBefore[MAX_LINE];
+    char dependentOnInput[MAX_LINE]; // Name read from the input file
+    char doBeforeInput[MAX_LINE]; // Name read from the input file
+    double timeSpent;
+    double timeRemaining;
+    int dueDate; // Date stored as YYYYMMDD
+    int dueTime; // Time stored as HHMM
+    int dependencies[MAX_TASKS]; 
+    int doBefore[MAX_TASKS]; 
 } task_t;
 
-task_t task;
+// Stores a possible schedule in the order its tasks should be completed.
+// Each element of taskOrder is an index into the tasks array.
+typedef struct schedule{
+    int taskCount;
+    int taskOrder[MAX_TASKS];
+    double totalTime;
+} schedule_t;
+
+// Each memo entry remembers the best remaining schedule for a set of completed tasks.
+typedef struct memoEntry{
+    int completedTasks[MAX_TASKS];
+    schedule_t currSched;
+    struct memoEntry *next;
+} memoEntry_t;
+
+typedef struct threadArgs{
+    task_t *tasks; //gives the thread access to the tasks
+    int start;
+    int end;
+    schedule_t idealSched;
+} threadArgs_t;
+
+// typedef struct threadArgs{
+//     task_t *tasks; //gives the thread access to the tasks
+//     int start; //Tells the thread where to start
+//     int end;//tells the thread where to end
+//     int numTasks;
+//     double *score; //The task priority score
+// } threadArgs_t;
+
+task_t *tasks;
+int numTasks = 0;
+double session;
+memoEntry_t *memo = NULL;
+
+// We used https://www.w3resource.com/c-programming-exercises/structure/c-structure-exercises-6.php 
+// to help with date comparisons
+struct Date {
+    int month;
+    int day;
+    int year;
+} Date;
+
+// Converts a valid num string to hours 
+double number(char *field){
+    char *end;
+    double value = strtod(field, &end);
+    return value;
+}
+
+//calculates the day in the month to make sure the date is valid
+int daysInMonth(int month, int year){
+    if(month == 02){
+        if((year % 4 == 0 && year % 100 != 0) || (year %400 == 0)){
+            return 29;
+        } else{
+            return 28;
+        }
+    } else if (month == 4 || month == 6 || month == 9 || month == 11){
+        return 30;
+    } else {
+        return 31;
+    }
+}
+
+// Validates due date and stores date and time
+// we used https://stackoverflow.com/questions/12071342/reading-a-date-with-sscanf
+void dueDateCalc(task_t *task){
+    char *date = task->dueDateInput;
+    char *time = task->dueTimeInput;
+    int month = 0, day = 0, year = 0, hour = 0, minute = 0;
+    char extra;
+    if(sscanf(date, "%2d/%2d/%4d%c", &month, &day, &year, &extra) != 3 ||
+        sscanf(time, "%2d:%2d%c", &hour, &minute, &extra) != 2 ||
+        month < 1 || month > 12 || year < 1 || day < 1 ||
+        day > daysInMonth(month, year) || hour < 0 || hour > 23 || minute < 0 || minute > 59){
+        printf("Invalid due date or time\n");
+    }
+    // Convert to ints for comparison
+    task->dueDate = year * 10000 + month * 100 + day;
+    task->dueTime = hour * 100 + minute;
+}
+
+
+int fieldEnd; // delimiter read by read_field (for main)
 
 int read_field(FILE *input, char *line){
     char c;
 
     int i = 0;
+    fieldEnd = EOF;
 
     while(i < MAX_LINE -1){
         c = getc(input);
@@ -37,6 +129,7 @@ int read_field(FILE *input, char *line){
             break;
         }
         if(c == ';' || c == '\n'){
+            fieldEnd = c;
             break;
         }
         line[i] = c;
@@ -54,11 +147,11 @@ int read_task(FILE *input, task_t *task){
         return 0;
     }
     //Reads the fields and checks
-    if(read_field(input, task->dueDate) == -1){
+    if(read_field(input, task->dueDateInput) == -1){
         printf("Failed to read dueDate for %s!\n", task->taskName);
         return -1;
     }
-    if(read_field(input, task->dueTime) == -1){
+    if(read_field(input, task->dueTimeInput) == -1){
         printf("Failed to read dueTime for %s!\n", task->taskName);
         return -1;
     }
@@ -66,391 +159,381 @@ int read_task(FILE *input, task_t *task){
         printf("Failed to read estTimeToComp for %s!\n", task->taskName);
         return -1;
     }
-    if(read_field(input, task->dependentOn) == -1){
+    if(read_field(input, task->dependentOnInput) == -1){
         printf("Failed to read dependentOn for %s!\n", task->taskName);
         return -1;
     }
-    if(read_field(input, task->doBefore) == -1){
+    if(read_field(input, task->doBeforeInput) == -1){
         printf("Failed to read doBefore for %s!\n", task->taskName);
         return -1;
+    }
+
+    // The last dependency field may be empty, including at EOF.
+    read_field(input, task->doBeforeInput);
+    task->timeSpent = 0;
+    if(fieldEnd == ';'){
+        char timeSpent[MAX_LINE] = "";
+        read_field(input, timeSpent);
+        if(timeSpent[0] != '\0'){
+            task->timeSpent = number(timeSpent);
+        }
     }
 
     //We used https://www.ibm.com/docs/en/zos/3.2.0?topic=functions-strtod-convert-character-string-double
     //to find the string to double function.
     task->estTimeToComp = strtod(estTimeToComp, NULL);
-
+    //task->estTimeToComp = number(estTimeToComp);
+    task->timeRemaining = task->estTimeToComp - task->timeSpent;
+    if(task->timeRemaining < 0){
+        task->timeRemaining = 0;
+    }
+    dueDateCalc(task);
     return 1;
 }
 
-//Checks if the task has no dependency
-int notDependent(const char *dependency){
-    if(dependency[0] == '\0' || strcmp(dependency, "NULL") == 0){
-        return 0;
+// Checks if two schedules have completed the same set of tasks.
+int sameSchedule(int *first, int *second){
+    for(int i = 0; i < numTasks; i++){
+        if(first[i] != second[i]){
+            return 0;
+        }
     }
     return 1;
 }
 
-//Returns the index of the task with the given name
-int findTask(task_t *task, int numTasks, const char *name){
+// Search the shared linked list for a state that has already been evaluated.
+// The lock prevents another thread from modifying the list during the search.
+int lookup(int *completedTasks, schedule_t *result){
+    pthread_mutex_lock(&lock);
+    memoEntry_t *curr = memo;
+    while(curr != NULL){
+        if(sameSchedule(curr->completedTasks, completedTasks)){
+            *result = curr->currSched;
+            pthread_mutex_unlock(&lock);
+            return 1;
+        }
+        curr = curr->next;
+    }
+    pthread_mutex_unlock(&lock);
+    return 0;
+}
+
+// Add a solved state to the front of the shared linked list.
+void store(int *completedTasks, schedule_t result){
+    pthread_mutex_lock(&lock);
+    // Another thread may have already stored this state.
+    for(memoEntry_t *curr = memo; curr != NULL; curr = curr->next){
+        if(sameSchedule(curr->completedTasks, completedTasks)){
+            pthread_mutex_unlock(&lock);
+            return;
+        }
+    }
+    memoEntry_t *entry = malloc(sizeof(memoEntry_t));
+    if(entry == NULL){
+        perror("Failed to allocate memo entry");
+    }
     for(int i = 0; i < numTasks; i++){
-        if(strcmp(task[i].taskName, name) == 0){
+        entry->completedTasks[i] = completedTasks[i];
+    }
+    entry->currSched = result;
+    entry->next = memo;
+    memo = entry;
+    pthread_mutex_unlock(&lock);
+}
+
+// Maximizes completed tasks first, then compares task priority.
+int better(schedule_t first, schedule_t second){
+    if(first.taskCount != second.taskCount){
+        return first.taskCount > second.taskCount;
+    }
+    if(first.taskCount == 0){
+        return 0;
+    }
+    if(second.taskCount == 0){
+        return 1;
+    }
+    task_t *a = &tasks[first.taskOrder[0]];
+    task_t *b = &tasks[second.taskOrder[0]];
+    if(a->dueDate != b->dueDate){
+        return a->dueDate < b->dueDate;
+    }
+    if(a->dueTime != b->dueTime){
+        return a->dueTime < b->dueTime;
+    }
+    if(a->timeRemaining != b->timeRemaining){
+        return a->timeRemaining < b->timeRemaining;
+    }
+    return strcmp(a->taskName, b->taskName) < 0;
+}
+
+// A task is available only if every prerequisite is marked as completed.
+int dependenciesMet(int *completedTasks, int taskIndex){
+    for(int i = 0; i < numTasks; i++){
+        if((tasks[taskIndex].dependencies[i] || tasks[i].doBefore[taskIndex])
+            && !completedTasks[i]){
+            return 0;
+        }
+    }
+    return 1;
+}
+
+
+// Checks that a task is unfinished, available, and can be done in remaining time
+int isDoable(int *completedTasks, int i, double timeRemaining){
+    return !completedTasks[i] && dependenciesMet(completedTasks, i) &&
+        tasks[i].timeRemaining <= timeRemaining + 0.000001;
+}
+
+//Returns the index of the task with the given name
+int findTask(char *name){
+    for(int i = 0; i < numTasks; i++){
+        if(strcmp(tasks[i].taskName, name) == 0){
             return i;
         }
     }
     return -1;
 }
 
-//Checks if the task has dependent
-int hasDependent(task_t *tasks, int numTasks, int i){
-    if(!notDependent(tasks[i].doBefore)){
-        return 1;
-    }
-    for(int j = 0; j < numTasks; j++){
-        if(j != i && strcmp(tasks[j].dependentOn, tasks[i].taskName) == 0){
-            return 1;
+// Each thread has its own currOrder array (0 = unfinished, 1 = completed). Remaining time is determined by
+// which tasks are completed, so only the currOrder array is needed as a memo key.
+schedule_t solve(int *completedTasks){
+    // The same completed set always has the same remaining time.
+    double timeLeft = session;
+    for(int i = 0; i < numTasks; i++){
+        if(completedTasks[i]){
+            timeLeft -= tasks[i].timeRemaining;
         }
     }
-    return 0;
-}
-
-// We used https://www.w3resource.com/c-programming-exercises/structure/c-structure-exercises-6.php 
-// to help with date comparisons
-struct Date {
-    int month;
-    int day;
-    int year;
-} Date;
-
-//calculates the day in the month to make sure the date is valid
-int daysInMonth(int month, int year){
-    if(month == 02){
-        if((year % 4 == 0 && year % 100 != 0) || (year %400 == 0)){
-            return 29;
-        } else{
-            return 28;
-        }
-    } else if (month == 4 || month == 6 || month == 9 || month == 11){
-        return 30;
-    } else {
-        return 31;
+    schedule_t idealSched = {0};
+    if(lookup(completedTasks, &idealSched)){
+        return idealSched;
     }
-}
-
-// We used https://www.w3schools.com/c/c_date_time.php to understand how to make time and date comparisons.
-// Calculates the priority score for the due date by comparing the due date to the current date
-int dueDateCalc(char* dueDate){
-    int score = 0;
-
-    //The due date split by month, day, and year.
-    struct Date deadline; 
-
-    //Checks that the due date is in a valid order
-    if(sscanf(dueDate, "%d/%d/%d", &deadline.month, &deadline.day, &deadline.year) != 3){
-        printf("Invalid Due Date: %s\n", dueDate);
-        return -1;
-    }
-
-    //Gets the current date
-    time_t currTime = time(NULL);
-    struct tm time;
-    localtime_r(&currTime, &time);
-
-    struct Date currentDate;
-    currentDate.year = time.tm_year + 1900;
-    currentDate.month = time.tm_mon + 1; 
-    currentDate.day = time.tm_mday;
-
-    //checks that the dates are valid inputs
-    if(deadline.month < 1 || deadline.month > 12 || deadline.day < 1 ||
-       deadline.day > daysInMonth(deadline.month, deadline.year) || deadline.year < 1){
-        printf("Invalid Due Date: %s\n", dueDate);
-        return 1;
-    }
-
-    int daysBeforeDue = 0;
-    struct Date temp = currentDate;
-
-    //Counts the number of days untill the task is due
-    while(temp.year < deadline.year || (temp.year == deadline.year && temp.month < deadline.month) 
-          || (temp.year == deadline.year && temp.month == deadline.month && temp.day < deadline.day)){
-        temp.day++;
-        daysBeforeDue++;
-        if(temp.day  > daysInMonth(temp.month, temp.year)){
-            temp.day = 1;
-            temp.month++;
-        }
-        if(temp.month > 12){
-            temp.month = 1;
-            temp.year++;
-        }
-    }
-
-    //Checks if the task is overdue.
-    if(currentDate.year > deadline.year || (currentDate.year == deadline.year && currentDate.month > deadline.month) 
-       || (currentDate.year == deadline.year && currentDate.month == deadline.month && currentDate.day > deadline.day)){
-        score += 50;
-    } else if(daysBeforeDue == 0){
-        score += 25;
-    } else if(daysBeforeDue == 1){
-        score += 15;
-    } else if(daysBeforeDue <= 3){
-        score += 10;
-    } else {
-        score += 5;
-    }
-
-return score;
-}
-
-// We used https://www.w3schools.com/c/c_date_time.php to understand how to make time and date comparisons.
-// Calculates the priority score for the due time by comparing the due time to the current time
-int dueTimeCalc(char* dueTime){
-    int score = 0;
-
-    int hour;
-    int minute;
-
-    //Checks if the due time is valid and splits the due time into minutes and hours.
-    if(sscanf(dueTime, "%d:%d", &hour, &minute) != 2){
-        printf("Invalid Due Time: %s\n", dueTime);
-        return -1;
-    }
-    //checks if the time is valid 
-    if(hour < 0 || hour > 23 || minute < 0 || minute > 59){
-        printf("invalid Due Time: %s\n", dueTime);
-        return -1;
-    }
-
-    //Gets the current date
-    time_t currTime = time(NULL);
-    struct tm time;
-    localtime_r(&currTime, &time);
-
-    //Converts the time to minutes, so we can compare due time to current time
-    int currentMinutes = time.tm_hour * 60 + time.tm_min;
-    int minutesDue = hour * 60 + minute;
-
-    int timedifference = minutesDue - currentMinutes;
-
-    //Checks if the task is overdue.
-    if(timedifference < 0){
-        score += 50;
-    } else if(timedifference <= 60){ //Due within an hour
-        score += 25;
-    } else if(timedifference <= 180){ //Due within 3 hours
-        score += 15;
-    } else if(timedifference <= 360){ //Due within 6 hours
-        score += 10;
-    } else { //Due later than 6 hours
-        score += 5;
-    }
-
-return score;
-}
-
-typedef struct threadArgs{
-    task_t *tasks; //gives the thread access to the tasks
-    int start; //Tells the thread where to start
-    int end;//tells the thread where to end
-    int numTasks;
-    double *score; //The task priority score
-} threadArgs_t;
-
-void* threadHelper(void* args){
-    threadArgs_t *threadArgs = (threadArgs_t*)args;
-    printf("Thread is doing tasks: %d to %d\n", threadArgs->start, threadArgs->end - 1);
-    for(int i = threadArgs->start; i < threadArgs->end; i++){
-        double totalPriority = 0;
-
-        task_t *task = &threadArgs->tasks[i];
-
-        //check and score the due dates
-        //if overdue +50, due today +25, tommorrow +15, next 3 days +10, later +5
-        int dateScore = dueDateCalc(task->dueDate);
-        if(dateScore == -1){
-            pthread_mutex_lock(&lock);
-            printf("The date for %s is invalid!\n", task->taskName);
-            pthread_mutex_unlock(&lock);
-        } else {
-            totalPriority += dateScore;
-            if(dateScore == 25){
-                int timeScore = dueTimeCalc(task->dueTime);
-                if(timeScore == -1){
-                    pthread_mutex_lock(&lock);
-                    printf("The due time for %s is invalid!\n", task->taskName);
-                    pthread_mutex_unlock(&lock);
-                } else {
-                    totalPriority += timeScore;
-                }
-            } else if (dateScore == 50){ // Task is overdue
-                totalPriority += 50;
+    idealSched.taskCount = 0;
+    for(int i = 0; i < numTasks; i++){
+        if(isDoable(completedTasks, i, timeLeft)){
+            // Temporarily complete this task and explore what can follow it.
+            completedTasks[i] = 1;
+            schedule_t child = solve(completedTasks);
+            completedTasks[i] = 0; // Undo the choice before trying another task.
+            // Put the current task before the best schedule found recursively.
+            schedule_t candidate = {0};
+            candidate.taskCount = child.taskCount + 1;
+            candidate.taskOrder[0] = i;
+            candidate.totalTime = tasks[i].timeRemaining + child.totalTime;
+            for(int j = 0; j < child.taskCount; j++){
+                candidate.taskOrder[j + 1] = child.taskOrder[j];
+            }
+            if(better(candidate, idealSched)){
+                idealSched = candidate;
             }
         }
-
-        if(hasDependent(threadArgs->tasks, threadArgs->numTasks, i)){
-            totalPriority += 25;
-        }
-
-        //score estTime
-        // An hour or less +25, 1-2 hours +15, 2-3 +10, 3 or more +5 
-        if(task->estTimeToComp <= 1){
-            totalPriority += 25;
-        }else if(task->estTimeToComp <= 2){
-            totalPriority += 15;
-        } else if(task->estTimeToComp <= 3){
-            totalPriority += 10;
-        } else {
-            totalPriority += 5;
-        }
-
-        //stores the prioity score
-        threadArgs->score[i] = totalPriority;
-        pthread_mutex_lock(&lock);
-        printf("thread went through task: %s. The Priority is: %0.f\n", task->taskName, totalPriority);
-        pthread_mutex_unlock(&lock);
-        //Add a print to the file
     }
-
-return NULL;
+    store(completedTasks, idealSched);
+    return idealSched;
 }
 
-typedef struct taskRank{
-    int idx;
-    double *score; //The task priority score
-    double estTime;
-} taskRank_t;
-
-int compareRanks(const void *taska, const void *taskb){
-    const taskRank_t *task1 = taska;
-    const taskRank_t *task2 = taskb;
-
-    if(task1->score > task2->score){
-        return -1;
-    } else if(task1->score < task2->score){
-        return 1;
+// Each worker tries its assigned starting tasks and saves its best schedule.
+void* threadHelper(void* args){
+    threadArgs_t *threadArgs = (threadArgs_t*)args;
+    int completedTasks[MAX_TASKS] = {0};
+    threadArgs->idealSched = (schedule_t){0};
+    // Only the first task is restricted to this thread's range.
+    for(int i = threadArgs->start; i < threadArgs->end; i++){
+        if(isDoable(completedTasks, i, session)){
+            // Temporarily complete this task and explore what can follow it.
+            completedTasks[i] = 1;
+            schedule_t child = solve(completedTasks);
+            completedTasks[i] = 0; // Undo the choice before trying another task.
+            // Put the current task before the best schedule found recursively.
+            schedule_t candidate = {0};
+            candidate.taskCount = child.taskCount + 1;
+            candidate.taskOrder[0] = i;
+            candidate.totalTime = tasks[i].timeRemaining + child.totalTime;
+            for(int j = 0; j < child.taskCount; j++){
+                candidate.taskOrder[j + 1] = child.taskOrder[j];
+            }
+            if(better(candidate, threadArgs->idealSched)){
+                threadArgs->idealSched = candidate;
+            }
+        }
     }
-    //Checks the estTime to pick the shorter task it they have the same score
-    if(task1->estTime > task2->estTime){
-        return -1;
-    } else if(task1->estTime < task2->estTime){
-        return 1;
-    }
-
-    return task1->idx - task2->idx;
+    return NULL;
 }
 
-// in main:
-// for (task in tasks)
-// l make thread that starts with task as highest priority
-// pick highest scoring task
+// Build the two dependency arrays after all task names have been read.
+void setupDependencies(){
+    for(int i = 0; i < numTasks; i++){
+        int before = findTask(tasks[i].dependentOnInput);
+        int after = findTask(tasks[i].doBeforeInput);
+        if(before != -1){
+            tasks[i].dependencies[before] = 1;
+        }
+        if(after != -1){
+            tasks[i].doBefore[after] = 1;
+        }
+    }
+    // check for cycles
+    int completedTasks[MAX_TASKS] = {0};
+    for(int i = 0; i < numTasks; i++){
+        int cycle = 1;
+        for(int j = 0; j < numTasks; j++){
+            if(!completedTasks[j] && dependenciesMet(completedTasks, j)){
+                completedTasks[j] = 1;
+                cycle = 0;
+                break;
+            }
+        }
+        if(cycle){
+            perror("Cycle in task dependency");
+        }
+    }
+}
+
+// Only main calls this function, after all four threads have finished.
+// No candidate schedules are written to disk.
+void writeSchedule(schedule_t idealSched){
+    FILE *schedule = fopen("schedule.txt", "w");
+    if(schedule == NULL){
+        perror("Failed to open schedule file");
+    }
+    fprintf(schedule, "Tasks scheduled: %d\n\n", idealSched.taskCount);
+    for(int j = 0; j < idealSched.taskCount; j++){
+        task_t *task = &tasks[idealSched.taskOrder[j]];
+        fprintf(schedule, "%s:\n", task->taskName);
+        fprintf(schedule, "Due Date: %s\n", task->dueDateInput);
+        fprintf(schedule, "Due Time: %s\n", task->dueTimeInput);
+        fprintf(schedule, "Estimated Time: %f\n", task->estTimeToComp);
+        fprintf(schedule, "Time Spent: %f\n", task->timeSpent);
+        fprintf(schedule, "Remaining Time: %f\n", task->timeRemaining);
+        fprintf(schedule, "Dependent on: %s\n", task->dependentOnInput);
+        fprintf(schedule, "Do Before: %s\n\n", task->doBeforeInput);
+    }
+    double timeLeft = session - idealSched.totalTime;
+    if(timeLeft < 0){
+        timeLeft = 0; // Ignore tiny floating-point rounding errors.
+    }
+    fprintf(schedule, "Unused session time: %f hours\n", timeLeft);
+    int error = ferror(schedule);
+    if(fclose(schedule) != 0 || error){
+        perror("Failed writing schedule");
+    }
+}
+
 
 int main(int argc, char **argv){
-    FILE *input, *schedule;
-
-    input = fopen(argv[1], "r");
-
-    //checks if the file opens
-    if(input == NULL){
-        perror("failed to open");
-        exit(1);
+    if(argc != 3 && argc != 4){
+        perror("Usage: ./work-scheduler inputFile studySessionLength [numCheckIns]");
     }
-
-    schedule = fopen("schedule.txt", "w");
-
-    if (schedule == NULL) {
-        perror("failed to open");
-        exit(1);
-    }
-
-    //Setting the max number of tasks the user can have to 100.
-    task_t tasks[MAX_TASKS];
-
-    //number of tasks the user has
-    int numTasks = 0;
-
-    int result;
-
-    while(numTasks < MAX_TASKS){
-        result = read_task(input, &tasks[numTasks]);
-
-        if(result == 0){
-            break;
+    session = number(argv[2]);
+    if(argc == 4){
+        char *end;
+        long checkIns = strtol(argv[3], &end, 10);
+        if(end == argv[3] || *end != '\0' || checkIns <= 0){
+            perror("Invalid number of check-ins");
         }
+    }
+
+    FILE *input;
+    input = fopen(argv[1], "r");
+    if(input == NULL){
+        perror("Failed to open input file");
+    }
+
+    task_t workingTasks[MAX_TASKS] = {0};
+    tasks = workingTasks;
+    task_t task = {0};
+    int result;
+    while((result = read_task(input, &task)) != 0){
         if(result == -1){
             printf("failed to read task: %d!\n", numTasks);
             fclose(input);
             break;
         }
+        if(result == 2){
+            continue;
+        }
+        if(numTasks >= MAX_TASKS){
+            printf("Too many tasks");
+            fclose(input);
+            break;
+        }
+        tasks[numTasks] = task;
         numTasks++;
     }
-    //This check will proably need to be changed.
-    if(numTasks >= MAX_TASKS){
-        printf("Your file contains more than 100 tasks. Please use a smaller task file.");
-        fclose(input);
-        return -1;
-    }
 
-    if(numTasks == 0){
+     if(numTasks == 0){
         printf("There are no tasks!\n");
         return 1;
     }
 
-    // // thread 1: task 1 then task 2
-    // // thread 2: task 2 then task 1
-    // // winning thread: most completed tasks
+    fclose(input);
+    setupDependencies();
 
-    // // in each thread:
-    // // - numCompletable
-    // // - dependencies? : true if dependencies work out, 
-    // // if ever false, return because thread failed
-
-    double scores[MAX_TASKS];
-    int numThreads = NUM_THREADS;
-    if(numTasks < NUM_THREADS){
-        numThreads = numTasks;
-    }
-
+    // split starting tasks among NUM_THREADS threads
     pthread_t threads[NUM_THREADS];
-    threadArgs_t targs[NUM_THREADS];
-
-    //Loops to create the threads
-    for(int i = 0; i < numThreads; i++){
-        targs[i].tasks = tasks;
-        targs[i].start = i * numTasks / numThreads;
-        targs[i].end = (i + 1) * numTasks / numThreads;
-        targs[i].numTasks = numTasks;
-        targs[i].score = scores;
-        if(pthread_create(&threads[i], NULL, threadHelper, &targs[i]) != 0){
-            perror("pthread_create");
-            return 1;
+    threadArgs_t args[NUM_THREADS];
+    for(int i = 0; i < NUM_THREADS; i++){
+        args[i].tasks = tasks;
+        args[i].start = i * numTasks / NUM_THREADS;
+        args[i].end = (i + 1) * numTasks / NUM_THREADS;
+        if(pthread_create(&threads[i], NULL, threadHelper, &args[i]) != 0){
+            perror("Failed creating thread");
         }
     }
-    //Loops to join threads
-    for(int j = 0; j < numThreads; j++){
-        pthread_join(threads[j], NULL);
+    // Wait for each thread and compare its best schedule with the others.
+    schedule_t idealSched = {0};
+    for(int i = 0; i < NUM_THREADS; i++){
+        if(pthread_join(threads[i], NULL) != 0){
+            perror("Failed joining thread");
+        }
+        if(better(args[i].idealSched, idealSched)){
+            idealSched = args[i].idealSched;
+        }
     }
-
-    // pthread_t firstHalf;
-    // threadArgs_t args1 = {tasks, 0, numTasks / 2, numTasks, scores};
-    // pthread_create(&firstHalf, NULL, threadHelper, &args1);
-
-    // pthread_t secondHalf;
-    // threadArgs_t args2 = {tasks, numTasks / 2, numTasks, numTasks, scores};
-    // pthread_create(&secondHalf, NULL, threadHelper, &args2);
-    // //int rc = pthread_create(&thread, NULL, threadHelper, NULL);
-
-    // pthread_join(firstHalf, NULL);
-    // pthread_join(secondHalf, NULL);
+    writeSchedule(idealSched);
+    // Free memo after threads complete
+    while(memo != NULL){
+        memoEntry_t *next = memo->next;
+        free(memo);
+        memo = next;
+    }
+    pthread_mutex_destroy(&lock);
 
     printf("This is you new schedule based on the task priority:\n");
     //Print the schedule to the terminal
     //Print the schedule to the file
+
+    printf("How long do you want to work on during this work session? (in minutes)\n");
+    double lengthOfSession = 0;
+    scanf("%lf", &lengthOfSession);
+
+    printf("How many breaks do you want to take during this work session?\n");
+    int numBreaks = 0;
+    scanf("%d", &numBreaks);
 
     int workOnTask = 0;
     printf("Would you like to work on task (ADD TASK NAME)? Type 1 for Yes and 2 for No.\n");
     if(scanf("%d", &workOnTask) == 1 && workOnTask == 1){
         printf("You chose to work on (ADD TASK NAME).\n");
         //Start the timer here!!!
+        // time_t start;
+        // time_t end;
+        // start = clock();
+        // int taskStatus= 0;
+        // // double t = 0;
+        // // //sleep(10);
+        // printf("Please enter 1 if you are done with the task, 2 if you want a break, or 3 if you want to move to another task.\n");
+        // while(scanf("%d", &taskStatus) == 1 && taskStatus != 1){
+        //     if(taskStatus == 2){
+        //         printf("You chose to take a break.\n");
+        //         // end = clock();
+        //         // t = (end-start)/CLOCKS_PER_SEC;
+        //         // printf("you worked for %f seconds.\n", t);
+        //     }
+        // }
+        // end = clock();
+        // t = (end-start)/CLOCKS_PER_SEC;
+        // printf("You worked for %f seconds.\n", t);
     }
 
     //If input matches top priority task run timer
@@ -462,17 +545,6 @@ int main(int argc, char **argv){
     if(workOnTask == 1){
         printf("You chose to work on TASKNAME.\n");
         //start timer for task
-    }
-
-    //Make sure to update the schedule.txt file to have the 
-    //Loop print the tasks to the file
-    for(int i = 0; i < numTasks; i++){
-        fprintf(schedule, "%s:\n", tasks[i].taskName);
-        fprintf(schedule, "Due Date: %s\n", tasks[i].dueDate);
-        fprintf(schedule, "Due Time: %s\n", tasks[i].dueTime);
-        fprintf(schedule, "Estimated Time: %f\n", tasks[i].estTimeToComp);
-        fprintf(schedule, "Depenent on: %s\n", tasks[i].dependentOn);
-        fprintf(schedule, "Do Before: %s\n\n", tasks[i].doBefore);
     }
 
     //else move to next top priority task that is not dependent on that task.
@@ -488,8 +560,6 @@ int main(int argc, char **argv){
 
 
     fclose(input);
-    fclose(schedule);
     return 0;
-
 }
 
