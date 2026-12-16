@@ -4,8 +4,8 @@ task1:
 Due Date: 12/01/2026
 Due Time: 23:59
 Estimated Time: 1.000000
-Time Spent: 0.000000
-Remaining Time: 1.000000
+Time Spent: 3.000000
+Remaining Time: 0.000000
 Dependent on: 
 Do Before: 
 
