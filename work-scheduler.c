@@ -169,13 +169,14 @@ int read_task(FILE *input, task_t *task){
     }
 
     // The last dependency field may be empty, including at EOF.
-    read_field(input, task->doBeforeInput);
+    //read_field(input, task->doBeforeInput);
     task->timeSpent = 0;
     if(fieldEnd == ';'){
         char timeSpent[MAX_LINE] = "";
-        read_field(input, timeSpent);
-        if(timeSpent[0] != '\0'){
-            task->timeSpent = number(timeSpent);
+        if(read_field(input, timeSpent) != -1){
+            if(timeSpent[0] != '\0'){
+                task->timeSpent = number(timeSpent);
+            }
         }
     }
 
@@ -375,15 +376,15 @@ void setupDependencies(){
     // check for cycles
     int completedTasks[MAX_TASKS] = {0};
     for(int i = 0; i < numTasks; i++){
-        int cycle = 1;
+        int cycle = 0;
         for(int j = 0; j < numTasks; j++){
             if(!completedTasks[j] && dependenciesMet(completedTasks, j)){
                 completedTasks[j] = 1;
-                cycle = 0;
+                cycle = 1;
                 break;
             }
         }
-        if(cycle){
+        if(!cycle){
             perror("Cycle in task dependency");
         }
     }
@@ -417,6 +418,45 @@ void writeSchedule(schedule_t idealSched){
     if(fclose(schedule) != 0 || error){
         perror("Failed writing schedule");
     }
+}
+// Times how long the task task took to complete and returns the time
+double timeTask(task_t *task){
+    time_t start;
+    time_t end;
+    double timePassed;
+
+    printf("You are working on task: %s\n", task->taskName);
+    printf("The estemated amount of time to complete this task is: %f\n", task->estTimeToComp);
+    printf("Type 'done' when you have completed the task, or type 'break' if you want to take a break.\n");
+
+    start = time(NULL);
+
+    char choice[10];
+    //While loop checks if the user input is valid. If the input is not valid it will have the user re-enter their input.
+    while(scanf("%s", choice) != 1 || (strcmp(choice, "done") != 0 && strcmp(choice, "done") != 0 
+        && strcmp(choice, "break") != 0 && strcmp(choice, "Break") != 0)){
+        printf("Invalid input. Please type 'done' or 'break'.\n");
+    }
+    //If the user input they are done, it will print that the task is completed.
+    if(strcmp(choice, "done") == 0 || strcmp(choice, "Done") == 0){
+        printf("You completed the task: %s\n", task->taskName);
+    } else if(strcmp(choice, "break") == 0 || strcmp(choice, "Break") == 0){ //If the user input they are taking a break, it will recorded how long they worked.
+        printf("You took a break from the task: %s\n", task->taskName); 
+    }
+
+    end = time(NULL);
+
+    timePassed = difftime(end, start);
+
+    task->timeSpent += timePassed;
+    task->timeRemaining -= timePassed;
+
+    if(task->timeRemaining < 0){
+        task->timeRemaining = 0;
+    }
+    
+    printf("You worked on %s for %f seconds \n", task->taskName, timePassed);
+    return timePassed;
 }
 
 
@@ -499,52 +539,10 @@ int main(int argc, char **argv){
     }
     pthread_mutex_destroy(&lock);
 
-    printf("This is you new schedule based on the task priority:\n");
-    //Print the schedule to the terminal
-    //Print the schedule to the file
-
-    printf("How long do you want to work on during this work session? (in minutes)\n");
-    double lengthOfSession = 0;
-    scanf("%lf", &lengthOfSession);
-
-    printf("How many breaks do you want to take during this work session?\n");
-    int numBreaks = 0;
-    scanf("%d", &numBreaks);
-
-    int workOnTask = 0;
-    printf("Would you like to work on task (ADD TASK NAME)? Type 1 for Yes and 2 for No.\n");
-    if(scanf("%d", &workOnTask) == 1 && workOnTask == 1){
-        printf("You chose to work on (ADD TASK NAME).\n");
-        //Start the timer here!!!
-        // time_t start;
-        // time_t end;
-        // start = clock();
-        // int taskStatus= 0;
-        // // double t = 0;
-        // // //sleep(10);
-        // printf("Please enter 1 if you are done with the task, 2 if you want a break, or 3 if you want to move to another task.\n");
-        // while(scanf("%d", &taskStatus) == 1 && taskStatus != 1){
-        //     if(taskStatus == 2){
-        //         printf("You chose to take a break.\n");
-        //         // end = clock();
-        //         // t = (end-start)/CLOCKS_PER_SEC;
-        //         // printf("you worked for %f seconds.\n", t);
-        //     }
-        // }
-        // end = clock();
-        // t = (end-start)/CLOCKS_PER_SEC;
-        // printf("You worked for %f seconds.\n", t);
-    }
-
-    //If input matches top priority task run timer
-    if(workOnTask != 1 && workOnTask != 2){
-        printf("Invalid input!\n");
-        return -1;
-    }
-
-    if(workOnTask == 1){
-        printf("You chose to work on TASKNAME.\n");
-        //start timer for task
+    // Will time each task in the ideal schedule as the user completes them.
+    for(int i = 0; i < idealSched.taskCount; i++){
+        int taskIndex = idealSched.taskOrder[i];
+        timeTask(&tasks[taskIndex]);
     }
 
     //else move to next top priority task that is not dependent on that task.
@@ -558,8 +556,6 @@ int main(int argc, char **argv){
 
     // if are not done, ask if they want to keep working, take a break, or move to another task
 
-
-    fclose(input);
     return 0;
 }
 
