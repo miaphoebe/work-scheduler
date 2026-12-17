@@ -135,10 +135,6 @@ int read_task(FILE *input, task_t *task)
         printf("Failed to read dependentOn for %s!\n", task->taskName);
         return -1;
     }
-    // if(read_field(input, task->doBeforeInput) == -1){
-    //     printf("Failed to read doBefore for %s!\n", task->taskName);
-    //     return -1;
-    // }
 
     // The last dependency field may be empty, including at EOF.
     read_field(input, task->doBeforeInput);
@@ -244,70 +240,4 @@ void markCompleted(task_t *task)
     }
     task->completed = 1;
     task->timeRemaining = 0;
-}
-
-// Times how long the task task took to complete and returns the time
-// Looked at the man page for time.h to understand the time functions.
-double timeTask(task_t *task)
-{
-    // schedule_t idealSched
-    time_t start;
-    time_t end;
-    double timePassed;
-
-    printf("You are working on task: %s\n", task->taskName);
-    printf("The estimated amount of time to complete this task is: %f\n", task->timeRemaining);
-    printf("Type 'done' when completed, or 'quit' to end the session.\n");
-
-    start = time(NULL);
-
-    char choice[10];
-    int confirmed = 0;
-    while (scanf("%9s", choice) == 1)
-    {
-        if (strcmp(choice, "quit") == 0)
-        {
-            return -1;
-        }
-        if (strcmp(choice, "done") == 0 || strcmp(choice, "Done") == 0)
-        {
-            confirmed = 1;
-            break;
-        }
-        printf("Invalid input. Please type 'done' or 'quit'.\n");
-    }
-    if (!confirmed)
-    {
-        return -1;
-    }
-
-    end = time(NULL);
-    if (start == (time_t)-1 || end == (time_t)-1)
-    {
-        fprintf(stderr, "Failed to measure work time\n");
-        exit(1);
-    }
-    timePassed = difftime(end, start);
-    if (timePassed < 0)
-    {
-        timePassed = 0;
-    }
-
-    // Task durations and session length are stored in hours.
-    task->timeSpent += timePassed / 3600.0;
-    session -= timePassed / 3600.0;
-    if (session < 0)
-    {
-        session = 0;
-    }
-    markCompleted(task);
-
-    if (task->timeRemaining < 0)
-    {
-        task->timeRemaining = 0;
-    }
-
-    printf("You completed the task: %s\n", task->taskName);
-    printf("You worked on %s for %f seconds \n", task->taskName, timePassed);
-    return timePassed;
 }

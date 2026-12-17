@@ -8,6 +8,10 @@
 #include <time.h>
 
 pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+<<<<<<< HEAD
+=======
+
+>>>>>>> main
 double session;
 memoEntry_t *memo = NULL;
 
@@ -120,10 +124,16 @@ int dependenciesMet(int *completedTasks, int taskIndex)
 }
 
 // Checks that a task is unfinished, available, and can be done in remaining time
+<<<<<<< HEAD
 int isDoable(int *completedTasks, int i, double timeRemaining)
 {
     return !tasks[i].completed && !completedTasks[i] && dependenciesMet(completedTasks, i) &&
            tasks[i].timeRemaining <= timeRemaining + 0.000001;
+=======
+int isDoable(int *completedTasks, int i, double timeRemaining){
+    return !completedTasks[i] && dependenciesMet(completedTasks, i) &&
+        tasks[i].timeRemaining <= timeRemaining + 0.000001;
+>>>>>>> main
 }
 
 // Each thread has its own currOrder array (0 = unfinished, 1 = completed). Remaining time is determined by
@@ -251,6 +261,87 @@ void setupDependencies()
     }
 }
 
+//How much time has passed in the session
+double timeElapsed= 0;
+
+// Times how long the task task took to complete and returns the time
+// Looked at the man page for time.h to understand the time functions.
+int timeTask(task_t *task, double timeLimit, schedule_t idealSched){
+    time_t start;
+    time_t end;
+    double secondsPassed;
+    double timePassed;
+    char choice[MAX_LINE];
+
+    while(timeElapsed < session){
+        //Ensures the timer does not go past the end of the session
+        double secondsLeft = (session - timeElapsed) * 3600.0;
+        double waitTime = timeLimit;
+
+        if(waitTime > secondsLeft){
+            waitTime = secondsLeft;
+        }
+
+        printf("You are working on task: %s\n", task->taskName);
+        printf("You have %f minutes to complete this task.\n", waitTime / 60.0);
+
+        start = time(NULL);
+        sleep(waitTime);
+        end = time(NULL);
+
+        secondsPassed = difftime(end, start);
+        timePassed = secondsPassed / 3600.0; // stores the time in hours
+
+        // Updates task and session time.
+        task->timeSpent += timePassed;
+        task->timeRemaining -= timePassed;
+        timeElapsed += timePassed;
+
+        if(task->timeRemaining < 0){
+            task->timeRemaining = 0;
+        }
+        printf("%f minutes have passed.\n ", secondsPassed / 60.0);
+        printf("Total session time passed: %f\n", timeElapsed * 60.0);
+        printf("Time spent on %s: %f\n", task->taskName, timeElapsed * 60.0);
+
+        // Updates the schedule file
+        writeSchedule(idealSched);
+
+        if(timeElapsed >= session){
+            printf("Your session time window has ended!\n");
+            return 1;
+        }
+
+        while(1){
+            printf("Would you like to keep working on this task, mark the task as done, move to the next task, or quit?\n");
+            printf("Type 'continue', 'done', 'next', or 'quit'.\n");
+            // While loop checks if the user input is valid. If the input is not valid it will have the user re-enter their input.
+            while(scanf("%s", choice) != 1 || (strcmp(choice, "continue") != 0 && strcmp(choice, "Continue") != 0 
+            && strcmp(choice, "next") != 0 && strcmp(choice, "Next") != 0 && strcmp(choice, "quit") != 0 
+            && strcmp(choice, "Quit") != 0 && strcmp(choice, "done") != 0 && strcmp(choice, "Done") != 0)){
+                printf("Invalid input. Please type 'continue', 'next', or 'quit' .\n");
+            }
+            // If the user input they are done, it will print that the task is completed.
+            if(strcmp(choice, "continue") == 0 || strcmp(choice, "Continue") == 0){
+                printf("Continuing with task: %s\n", task->taskName);
+                break;
+            } else if(strcmp(choice, "next") == 0 || strcmp(choice, "Next") == 0){
+                printf("Moving onto the next task\n");
+                return 1;
+            } else if(strcmp(choice, "quit") == 0 || strcmp(choice, "Quit") == 0){
+                printf("Saving your schedule and exiting.\n");
+                writeSchedule(idealSched);
+                return 0;
+            } else if (strcmp(choice, "done") == 0 || strcmp(choice, "Done") == 0){
+                task->completed = 1;
+                printf("You Completed task %s\n", task->taskName);
+                return 1;
+            }
+        }
+    }
+    return 1;
+}
+
 // Only main calls this function, after all four threads have finished.
 // No candidate schedules are written to disk.
 void writeSchedule(schedule_t idealSched)
@@ -293,17 +384,41 @@ void writeSchedule(schedule_t idealSched)
         fprintf(schedule, "Time Spent: %f\n", task->timeSpent);
         fprintf(schedule, "Remaining Time: %f\n", task->timeRemaining);
         fprintf(schedule, "Dependent on: %s\n", task->dependentOnInput);
-        fprintf(schedule, "Do Before: %s\n\n", task->doBeforeInput);
+        fprintf(schedule, "Do Before: %s\n", task->doBeforeInput);
+        if(task->completed){
+            fprintf(schedule, "Completed: Yes\n\n");
+        } else {
+            fprintf(schedule, "Completed: No\n\n");
+        }
     }
+<<<<<<< HEAD
     double timeLeft = session - remainingTime;
     if (timeLeft < 0)
     {
+=======
+    double timeLeft = session - timeElapsed;
+    if(timeLeft < 0){
+>>>>>>> main
         timeLeft = 0; // Ignore tiny floating-point rounding errors.
     }
-    fprintf(schedule, "Unused session time: %f hours\n", timeLeft);
+    fprintf(schedule, "Unused session time: %f hours\n\n", timeLeft);
     int error = ferror(schedule);
+<<<<<<< HEAD
     if (fclose(schedule) != 0 || error)
     {
+=======
+
+    fprintf(schedule, "These are the tasks you completed:\n");
+
+    for(int i = 0; i < numTasks; i++){
+        if(tasks[i].completed == 1){
+            fprintf(schedule, "Task: %s\n", tasks[i].taskName);
+            fprintf(schedule, "Time Spent: %f\n", tasks[i].timeSpent);
+        }
+    }
+
+    if(fclose(schedule) != 0 || error){
+>>>>>>> main
         perror("Failed writing schedule");
     }
 }

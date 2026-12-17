@@ -98,6 +98,13 @@ int main(int argc, char **argv)
     }
     writeSchedule(idealSched);
 
+    printf("Your schedule has %d task(s):\n", idealSched.taskCount);
+    for (int i = 0; i < idealSched.taskCount; i++)
+    {
+        int taskIndex = idealSched.taskOrder[i];
+        printf("%d. %s\n", i + 1, tasks[taskIndex].taskName);
+    }
+
     // Free memo after threads complete
     while (memo != NULL)
     {
@@ -107,32 +114,36 @@ int main(int argc, char **argv)
     }
     pthread_mutex_destroy(&lock);
 
+    double sessions = session * 3600.0 / checkIns;
+
     // Will time each task in the ideal schedule as the user completes them.
     for (int i = 0; i < idealSched.taskCount; i++)
     {
+        if (sessionElapsed >= session)
+        {
+            printf("Your work session has ended.\n");
+            break;
+        }
+
         int taskIndex = idealSched.taskOrder[i];
-        if (session <= 0 || tasks[taskIndex].timeRemaining > session + 0.000001)
-        {
-            break;
-        }
-        if (!tasks[taskIndex].completed && timeTask(&tasks[taskIndex]) < 0)
-        {
-            break;
-        }
+        int result = timeTask(&tasks[taskIndex], sessions, idealSched);
+
         writeSchedule(idealSched);
+
+        if (result == 0)
+        {
+            printf("The program stopped. Your schedule has been saved.\n");
+            break;
+        }
+
+        if (i == idealSched.taskCount - 1 && sessionElapsed < session)
+        {
+            printf("You have no other tasks in your schedule");
+            break;
+        }
     }
 
-    // else move to next top priority task that is not dependent on that task.
-    // If all tasks are dependent on top priority tell them they have no choice
-
-    // Start timer for the task running
-
-    // after x amount of time check ask if they are done if they are done mark the task as complete and
-    //  recorded the time it took to complete and when it was completed.
-    // Also ask if they want to stop working, take a break, or start another task
-
-    // if are not done, ask if they want to keep working, take a break, or move to another task
-
+    // printCompletedTasks();
     printf("\nTasks completed this session:\n");
     int count = 0;
     for (int i = 0; i < numTasks; i++)
