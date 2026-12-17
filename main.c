@@ -8,10 +8,10 @@
 #include <unistd.h>
 #include <time.h>
 
-int main(int argc, char **argv)
-{
-    if (argc != 3 && argc != 4)
-    {
+
+int main(int argc, char **argv){
+    long checkIns;
+    if(argc != 3 && argc != 4){
         fprintf(stderr, "Usage: ./work-scheduler inputFile studySessionLength [numCheckIns]");
         return 1;
     }
@@ -19,18 +19,24 @@ int main(int argc, char **argv)
     if (argc == 4)
     {
         char *end;
-        long checkIns = strtol(argv[3], &end, 10);
+        checkIns = strtol(argv[3], &end, 10);
         if (end == argv[3] || *end != '\0' || checkIns <= 0)
         {
             perror("Invalid number of check-ins");
         }
     }
 
-    FILE *input;
+    FILE *input, *completed;
     input = fopen(argv[1], "r");
-    if (input == NULL)
-    {
+    completed = fopen("completed_tasks.txt", "w+");
+    if(input == NULL){
         perror("Failed to open input file");
+        return 1;
+    }
+    if(completed != NULL){
+        fclose(completed);
+    } else {
+        perror("Failed to open completed tasks file");
         return 1;
     }
 
@@ -117,10 +123,8 @@ int main(int argc, char **argv)
     double sessions = session * 3600.0 / checkIns;
 
     // Will time each task in the ideal schedule as the user completes them.
-    for (int i = 0; i < idealSched.taskCount; i++)
-    {
-        if (sessionElapsed >= session)
-        {
+    for(int i = 0; i < idealSched.taskCount; i++){
+        if(timeElapsed >= session){
             printf("Your work session has ended.\n");
             break;
         }
@@ -136,8 +140,7 @@ int main(int argc, char **argv)
             break;
         }
 
-        if (i == idealSched.taskCount - 1 && sessionElapsed < session)
-        {
+        if(i == idealSched.taskCount - 1 && timeElapsed < session){
             printf("You have no other tasks in your schedule");
             break;
         }
@@ -148,10 +151,9 @@ int main(int argc, char **argv)
     int count = 0;
     for (int i = 0; i < numTasks; i++)
     {
-        if (tasks[i].completed && tasks[i].completedDate[0] != '\0')
+        if (tasks[i].completed)
         {
-            printf("%s: %s at %s, %f hours\n", tasks[i].taskName,
-                   tasks[i].completedDate, tasks[i].completedTime, tasks[i].timeToCompletion);
+            printf("%s: %f hours\n", tasks[i].taskName,tasks[i].timeToCompletion);
             count++;
         }
     }

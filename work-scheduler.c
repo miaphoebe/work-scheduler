@@ -8,11 +8,9 @@
 #include <time.h>
 
 pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-<<<<<<< HEAD
-=======
-
->>>>>>> main
 double session;
+//How much time has passed in the session
+double timeElapsed= 0;
 memoEntry_t *memo = NULL;
 
 // Checks if two schedules have completed the same set of tasks.
@@ -124,16 +122,9 @@ int dependenciesMet(int *completedTasks, int taskIndex)
 }
 
 // Checks that a task is unfinished, available, and can be done in remaining time
-<<<<<<< HEAD
-int isDoable(int *completedTasks, int i, double timeRemaining)
-{
-    return !tasks[i].completed && !completedTasks[i] && dependenciesMet(completedTasks, i) &&
-           tasks[i].timeRemaining <= timeRemaining + 0.000001;
-=======
 int isDoable(int *completedTasks, int i, double timeRemaining){
     return !completedTasks[i] && dependenciesMet(completedTasks, i) &&
         tasks[i].timeRemaining <= timeRemaining + 0.000001;
->>>>>>> main
 }
 
 // Each thread has its own currOrder array (0 = unfinished, 1 = completed). Remaining time is determined by
@@ -261,9 +252,6 @@ void setupDependencies()
     }
 }
 
-//How much time has passed in the session
-double timeElapsed= 0;
-
 // Times how long the task task took to complete and returns the time
 // Looked at the man page for time.h to understand the time functions.
 int timeTask(task_t *task, double timeLimit, schedule_t idealSched){
@@ -306,6 +294,7 @@ int timeTask(task_t *task, double timeLimit, schedule_t idealSched){
 
         // Updates the schedule file
         writeSchedule(idealSched);
+        printf("The schedule.txt file has been updated.\n\n");
 
         if(timeElapsed >= session){
             printf("Your session time window has ended!\n");
@@ -333,7 +322,8 @@ int timeTask(task_t *task, double timeLimit, schedule_t idealSched){
                 writeSchedule(idealSched);
                 return 0;
             } else if (strcmp(choice, "done") == 0 || strcmp(choice, "Done") == 0){
-                task->completed = 1;
+                markCompleted(task);
+                //task->completed = 1;
                 printf("You Completed task %s\n", task->taskName);
                 return 1;
             }
@@ -391,22 +381,12 @@ void writeSchedule(schedule_t idealSched)
             fprintf(schedule, "Completed: No\n\n");
         }
     }
-<<<<<<< HEAD
-    double timeLeft = session - remainingTime;
-    if (timeLeft < 0)
-    {
-=======
     double timeLeft = session - timeElapsed;
     if(timeLeft < 0){
->>>>>>> main
         timeLeft = 0; // Ignore tiny floating-point rounding errors.
     }
     fprintf(schedule, "Unused session time: %f hours\n\n", timeLeft);
     int error = ferror(schedule);
-<<<<<<< HEAD
-    if (fclose(schedule) != 0 || error)
-    {
-=======
 
     fprintf(schedule, "These are the tasks you completed:\n");
 
@@ -418,7 +398,6 @@ void writeSchedule(schedule_t idealSched)
     }
 
     if(fclose(schedule) != 0 || error){
->>>>>>> main
         perror("Failed writing schedule");
     }
 }

@@ -229,10 +229,9 @@ void markCompleted(task_t *task)
         perror("Failed to open completed tasks file");
         exit(1);
     }
-    int result = fprintf(completed, "%s;%s;%s;%.9f;%s;%s;%.9f\n",
+    int result = fprintf(completed, "%s;%s;%s;%.9f;%s;%s\n",
                          task->taskName, task->completedDate, task->completedTime,
-                         task->timeToCompletion, task->dependentOnInput, task->doBeforeInput,
-                         task->timeSpent);
+                         task->timeToCompletion, task->dependentOnInput, task->doBeforeInput);
     if (fclose(completed) != 0 || result < 0)
     {
         fprintf(stderr, "Failed writing completed task\n");
