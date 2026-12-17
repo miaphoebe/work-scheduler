@@ -1,45 +1,17 @@
-<<<<<<< HEAD
-Tasks scheduled: 0
-
-Unused session time: 1.996944 hours
-=======
-Tasks scheduled: 3
+Tasks scheduled: 1
 
 task1:
 Due Date: 12/01/2026
 Due Time: 23:59
 Estimated Time: 1.000000
-Time Spent: 0.016667
-Remaining Time: 0.983333
+Time Spent: 0.000278
+Remaining Time: 0.999722
 Dependent on: 
 Do Before: 
-Completed: Yes
-
-task4:
-Due Date: 12/10/2026
-Due Time: 13:59
-Estimated Time: 1.000000
-Time Spent: 0.016667
-Remaining Time: 0.983333
-Dependent on: 
-Do Before: task2
 Completed: No
 
-task2:
-Due Date: 12/15/2026
-Due Time: 13:59
-Estimated Time: 1.000000
-Time Spent: 0.016667
-Remaining Time: 0.983333
-Dependent on: task4
-Do Before: 
-Completed: Yes
-
-Unused session time: 2.950000 hours
+Unused session time: 1.999444 hours
 
 These are the tasks you completed:
-Task: task1
-Time Spent: 0.016667
-Task: task2
-Time Spent: 0.016667
->>>>>>> main
+Task: task4
+Time Spent: 0.000278
