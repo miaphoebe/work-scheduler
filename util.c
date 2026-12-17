@@ -11,9 +11,10 @@
 task_t *tasks;
 int numTasks = 0;
 
-// We used https://www.w3resource.com/c-programming-exercises/structure/c-structure-exercises-6.php 
+// We used https://www.w3resource.com/c-programming-exercises/structure/c-structure-exercises-6.php
 // to help with date comparisons
-struct Date {
+struct Date
+{
     int month;
     int day;
     int year;

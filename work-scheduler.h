@@ -42,5 +42,8 @@ int isDoable(int *completedTasks, int i, double timeRemaining);
 schedule_t solve(int *completedTasks);
 void *threadHelper(void *args);
 void setupDependencies();
+<<<<<<< HEAD
+=======
 int timeTask(task_t *task, double timeLimit, schedule_t idealSched);
+>>>>>>> main
 void writeSchedule(schedule_t idealSched);

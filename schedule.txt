@@ -1,3 +1,8 @@
+<<<<<<< HEAD
+Tasks scheduled: 0
+
+Unused session time: 1.996944 hours
+=======
 Tasks scheduled: 3
 
 task1:
@@ -37,3 +42,4 @@ Task: task1
 Time Spent: 0.016667
 Task: task2
 Time Spent: 0.016667
+>>>>>>> main
