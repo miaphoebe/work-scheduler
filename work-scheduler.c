@@ -11,6 +11,8 @@
 #define MAX_TASKS 100
 #define NUM_THREADS 4
 
+double sessionElapsed = 0;
+
 pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
 typedef struct task{
@@ -22,6 +24,7 @@ typedef struct task{
     char doBeforeInput[MAX_LINE]; // Name read from the input file
     double timeSpent;
     double timeRemaining;
+    int completed;
     int dueDate; // Date stored as YYYYMMDD
     int dueTime; // Time stored as HHMM
     int dependencies[MAX_TASKS]; 
@@ -403,69 +406,153 @@ void writeSchedule(schedule_t idealSched){
         fprintf(schedule, "Time Spent: %f\n", task->timeSpent);
         fprintf(schedule, "Remaining Time: %f\n", task->timeRemaining);
         fprintf(schedule, "Dependent on: %s\n", task->dependentOnInput);
-        fprintf(schedule, "Do Before: %s\n\n", task->doBeforeInput);
+        fprintf(schedule, "Do Before: %s\n", task->doBeforeInput);
+        if(task->completed){
+            fprintf(schedule, "Completed: Yes\n\n");
+        } else {
+            fprintf(schedule, "Completed: No\n\n");
+        }
     }
-    double timeLeft = session - idealSched.totalTime;
+    double timeLeft = session - sessionElapsed;
     if(timeLeft < 0){
         timeLeft = 0; // Ignore tiny floating-point rounding errors.
     }
-    fprintf(schedule, "Unused session time: %f hours\n", timeLeft);
+    fprintf(schedule, "Unused session time: %f hours\n\n", timeLeft);
     int error = ferror(schedule);
+
+    fprintf(schedule, "These are the tasks you completed:\n");
+    int completedCount = 0;
+    double totalTimeSpent = 0;
+
+    for(int i = 0; i < numTasks; i++){
+        if(tasks[i].completed == 1){
+            fprintf(schedule, "Task: %s\n", tasks[i].taskName);
+            fprintf(schedule, "Time Spent: %f\n", tasks[i].timeSpent);
+
+            totalTimeSpent += tasks[i].timeSpent;
+            completedCount++;
+        }
+    }
+
+    fprintf(schedule, "The total number of tasks completed: %d\n", completedCount);
+    fprintf(schedule, "The total time spent: %f\n", totalTimeSpent);
+
     if(fclose(schedule) != 0 || error){
         perror("Failed writing schedule");
     }
 }
+
+
 // Times how long the task task took to complete and returns the time
 // Looked at the man page for time.h to understand the time functions.
-double timeTask(task_t *task){
-    //schedule_t idealSched
+int timeTask(task_t *task, double timeLimit, schedule_t idealSched){
     time_t start;
     time_t end;
+    double secondsPassed;
     double timePassed;
+    char choice[MAX_LINE];
 
-    printf("You are working on task: %s\n", task->taskName);
-    printf("The estimated amount of time to complete this task is: %f\n", task->timeRemaining);
-    printf("Type 'done' when you have completed the task.\n");
+    while(sessionElapsed < session){
+        //Ensures the timer does not go past the end of the session
+        double secondsLeft = (session - sessionElapsed) * 3600.0;
+        double waitTime = timeLimit;
 
-    start = time(NULL);
+        if(waitTime > secondsLeft){
+            waitTime = secondsLeft;
+        }
 
-    char choice[10];
-    // While loop checks if the user input is valid. If the input is not valid it will have the user re-enter their input.
-    while(scanf("%s", choice) != 1 || (strcmp(choice, "done") != 0 && strcmp(choice, "done") != 0)){
-        printf("Invalid input. Please type 'done' or 'break'.\n");
+        printf("You are working on task: %s\n", task->taskName);
+        printf("You have %f minutes to complete this task.\n", waitTime / 60.0);
+
+        start = time(NULL);
+        sleep(waitTime);
+        end = time(NULL);
+
+        secondsPassed = difftime(end, start);
+        timePassed = secondsPassed / 3600.0; // stores the time in hours
+
+        // Updates task and session time.
+        task->timeSpent += timePassed;
+        task->timeRemaining -= timePassed;
+        sessionElapsed += timePassed;
+
+        if(task->timeRemaining < 0){
+            task->timeRemaining = 0;
+        }
+        printf("%f minutes have passed.\n ", secondsPassed / 60.0);
+        printf("Total session time passed: %f\n", sessionElapsed * 60.0);
+        printf("Time spent on %s: %f\n", task->taskName, sessionElapsed * 60.0);
+
+        // Updates the schedule file
+        writeSchedule(idealSched);
+
+        if(sessionElapsed >= session){
+            printf("Your session time window has ended!\n");
+            return 1;
+        }
+
+        while(1){
+            printf("Would you like to keep working on this task, mark the task as done, move to the next task, or quit?\n");
+            printf("Type 'continue', 'done', 'next', or 'quit'.\n");
+            // While loop checks if the user input is valid. If the input is not valid it will have the user re-enter their input.
+            while(scanf("%s", choice) != 1 || (strcmp(choice, "continue") != 0 && strcmp(choice, "Continue") != 0 
+            && strcmp(choice, "next") != 0 && strcmp(choice, "Next") != 0 && strcmp(choice, "quit") != 0 
+            && strcmp(choice, "Quit") != 0 && strcmp(choice, "done") != 0 && strcmp(choice, "Done") != 0)){
+                printf("Invalid input. Please type 'continue', 'next', or 'quit' .\n");
+            }
+            // If the user input they are done, it will print that the task is completed.
+            if(strcmp(choice, "continue") == 0 || strcmp(choice, "Continue") == 0){
+                printf("Continuing with task: %s\n", task->taskName);
+                break;
+            } else if(strcmp(choice, "next") == 0 || strcmp(choice, "Next") == 0){
+                printf("Moving onto the next task\n");
+                return 1;
+            } else if(strcmp(choice, "quit") == 0 || strcmp(choice, "Quit") == 0){
+                printf("Saving your schedule and exiting.\n");
+                writeSchedule(idealSched);
+                return 0;
+            } else if (strcmp(choice, "done") == 0 || strcmp(choice, "Done") == 0){
+                task->completed = 1;
+                printf("You Completed task %s\n", task->taskName);
+                return 1;
+            }
+        }
     }
-    // If the user input they are done, it will print that the task is completed.
-    if(strcmp(choice, "done") == 0 || strcmp(choice, "Done") == 0){
-        printf("You completed the task: %s\n", task->taskName);
-    }// else if(strcmp(choice, "break") == 0 || strcmp(choice, "Break") == 0){// If the user input they are taking a break, it will recorded how long they worked.
-    //     printf("You took a break from the task: %s\n", task->taskName); 
-    // }
+    return 1;
+}
 
-    end = time(NULL);
+void printCompletedTasks(){
+    printf("These are the tasks you completed:\n");
+    int completedCount = 0;
+    double totalTimeSpent = 0;
 
-    timePassed = difftime(end, start);
+    for(int i = 0; i < numTasks; i++){
+        if(tasks[i].completed == 1){
+            printf("Task: %s\n", tasks[i].taskName);
+            printf("Time Spent: %f\n", tasks[i].timeSpent);
 
-    task->timeSpent += timePassed;
-    task->timeRemaining -= timePassed;
-
-    if(task->timeRemaining < 0){
-        task->timeRemaining = 0;
+            totalTimeSpent += tasks[i].timeSpent;
+            completedCount++;
+        }
     }
-    
-    printf("You worked on %s for %f seconds \n", task->taskName, timePassed);
-    return timePassed;
+
+    printf("The total number of tasks completed: %d\n", completedCount);
+    printf("The total time spent: %f\n", totalTimeSpent);
 }
 
 
 int main(int argc, char **argv){
+
     if(argc != 3 && argc != 4){
         fprintf(stderr, "Usage: ./work-scheduler inputFile studySessionLength [numCheckIns]");
         return 1;
     }
+
     session = number(argv[2]);
+    long checkIns = 1;
     if(argc == 4){
         char *end;
-        long checkIns = strtol(argv[3], &end, 10);
+        checkIns = strtol(argv[3], &end, 10);
         if(end == argv[3] || *end != '\0' || checkIns <= 0){
             perror("Invalid number of check-ins");
         }
@@ -531,6 +618,12 @@ int main(int argc, char **argv){
     }
     writeSchedule(idealSched);
 
+    printf("Your schedule has %d task(s):\n", idealSched.taskCount);
+    for(int i = 0; i < idealSched.taskCount; i++){
+        int taskIndex = idealSched.taskOrder[i];
+        printf("%d. %s\n", i + 1, tasks[taskIndex].taskName);
+    }
+
     // Free memo after threads complete
     while(memo != NULL){
         memoEntry_t *next = memo->next;
@@ -539,23 +632,32 @@ int main(int argc, char **argv){
     }
     pthread_mutex_destroy(&lock);
 
+    double sessions = session * 3600.0 / checkIns;
+
     // Will time each task in the ideal schedule as the user completes them.
     for(int i = 0; i < idealSched.taskCount; i++){
+        if(sessionElapsed >= session){
+            printf("Your work session has ended.\n");
+            break;
+        }
+
         int taskIndex = idealSched.taskOrder[i];
-        timeTask(&tasks[taskIndex]);
+        int result = timeTask(&tasks[taskIndex], sessions, idealSched);
+
         writeSchedule(idealSched);
+
+        if(result == 0){
+            printf("The program stopped. Your schedule has been saved.\n");
+            break;
+        }
+
+        if(i == idealSched.taskCount - 1 && sessionElapsed < session){
+            printf("You have no other tasks in your schedule");
+            break;
+        }
     }
 
-    //else move to next top priority task that is not dependent on that task.
-    //If all tasks are dependent on top priority tell them they have no choice
-
-    //Start timer for the task running
-
-    //after x amount of time check ask if they are done if they are done mark the task as complete and
-    // recorded the time it took to complete and when it was completed.
-    //Also ask if they want to stop working, take a break, or start another task
-
-    // if are not done, ask if they want to keep working, take a break, or move to another task
+    printCompletedTasks();
 
     return 0;
 }
