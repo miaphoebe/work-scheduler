@@ -6,8 +6,8 @@ all: work-scheduler
 clean:
 	rm -f work-scheduler
 
-work-scheduler: work-scheduler.c 
-	$(CC) $(CFLAGS) -o work-scheduler work-scheduler.c -lform -lncurses -lpthread
+work-scheduler: main.c work-scheduler.c util.c work-scheduler.h util.h
+	$(CC) $(CFLAGS) -o work-scheduler main.c work-scheduler.c util.c -lpthread
 
 zip:
 	@echo "Generating work-scheduler.zip file to submit to Gradescope..."
