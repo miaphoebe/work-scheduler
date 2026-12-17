@@ -1,3 +1,4 @@
+#include "work-scheduler.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -6,187 +7,10 @@
 #include <unistd.h>
 #include <time.h>
 
-#define MAX_ARGS 7
-#define MAX_LINE 256
-#define MAX_TASKS 100
-#define NUM_THREADS 4
-
-double sessionElapsed = 0;
-
 pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
-typedef struct task{
-    char taskName[MAX_LINE];
-    char dueDateInput[MAX_LINE];
-    char dueTimeInput[MAX_LINE];
-    double estTimeToComp;
-    char dependentOnInput[MAX_LINE]; // Name read from the input file
-    char doBeforeInput[MAX_LINE]; // Name read from the input file
-    double timeSpent;
-    double timeRemaining;
-    int completed;
-    int dueDate; // Date stored as YYYYMMDD
-    int dueTime; // Time stored as HHMM
-    int dependencies[MAX_TASKS]; 
-    int doBefore[MAX_TASKS]; 
-} task_t;
-
-// Stores a possible schedule in the order its tasks should be completed.
-// Each element of taskOrder is an index into the tasks array.
-typedef struct schedule{
-    int taskCount;
-    int taskOrder[MAX_TASKS];
-    double totalTime;
-} schedule_t;
-
-// Each memo entry remembers the best remaining schedule for a set of completed tasks.
-typedef struct memoEntry{
-    int completedTasks[MAX_TASKS];
-    schedule_t currSched;
-    struct memoEntry *next;
-} memoEntry_t;
-
-typedef struct threadArgs{
-    task_t *tasks; //gives the thread access to the tasks
-    int start;
-    int end;
-    schedule_t idealSched;
-} threadArgs_t;
-
-task_t *tasks;
-int numTasks = 0;
 double session;
 memoEntry_t *memo = NULL;
-
-// We used https://www.w3resource.com/c-programming-exercises/structure/c-structure-exercises-6.php 
-// to help with date comparisons
-struct Date {
-    int month;
-    int day;
-    int year;
-} Date;
-
-// Converts a valid num string to hours 
-double number(char *field){
-    char *end;
-    double value = strtod(field, &end);
-    return value;
-}
-
-// calculates the day in the month to make sure the date is valid
-int daysInMonth(int month, int year){
-    if(month == 02){
-        if((year % 4 == 0 && year % 100 != 0) || (year %400 == 0)){
-            return 29;
-        } else{
-            return 28;
-        }
-    } else if (month == 4 || month == 6 || month == 9 || month == 11){
-        return 30;
-    } else {
-        return 31;
-    }
-}
-
-// Validates due date and stores date and time
-// we used https://stackoverflow.com/questions/12071342/reading-a-date-with-sscanf
-void dueDateCalc(task_t *task){
-    char *date = task->dueDateInput;
-    char *time = task->dueTimeInput;
-    int month = 0, day = 0, year = 0, hour = 0, minute = 0;
-    char extra;
-    if(sscanf(date, "%2d/%2d/%4d%c", &month, &day, &year, &extra) != 3 ||
-        sscanf(time, "%2d:%2d%c", &hour, &minute, &extra) != 2 ||
-        month < 1 || month > 12 || year < 1 || day < 1 ||
-        day > daysInMonth(month, year) || hour < 0 || hour > 23 || minute < 0 || minute > 59){
-        printf("Invalid due date or time\n");
-    }
-    // Convert to ints for comparison
-    task->dueDate = year * 10000 + month * 100 + day;
-    task->dueTime = hour * 100 + minute;
-}
-
-
-int fieldEnd; // delimiter read by read_field (for main)
-
-int read_field(FILE *input, char *line){
-    int c;
-
-    int i = 0;
-    fieldEnd = EOF;
-    line[0] = '\0';
-
-    while(i < MAX_LINE -1){
-        c = getc(input);
-        if(c == EOF){
-            if(i == 0){
-                return -1;
-            }
-            break;
-        }
-        if(c == ';' || c == '\n'){
-            fieldEnd = c;
-            break;
-        }
-        line[i] = c;
-        i++;
-    }
-   
-    line[i] = '\0';
-   
-    return i;
-}
-
-int read_task(FILE *input, task_t *task){
-    char estTimeToComp[MAX_LINE];
-    if(read_field(input, task->taskName) == -1){
-        return 0;
-    }
-    // Reads the fields and checks
-    if(read_field(input, task->dueDateInput) == -1){
-        printf("Failed to read dueDate for %s!\n", task->taskName);
-        return -1;
-    }
-    if(read_field(input, task->dueTimeInput) == -1){
-        printf("Failed to read dueTime for %s!\n", task->taskName);
-        return -1;
-    }
-    if(read_field(input, estTimeToComp) == -1){
-        printf("Failed to read estTimeToComp for %s!\n", task->taskName);
-        return -1;
-    }
-    if(read_field(input, task->dependentOnInput) == -1){
-        printf("Failed to read dependentOn for %s!\n", task->taskName);
-        return -1;
-    }
-    // if(read_field(input, task->doBeforeInput) == -1){
-    //     printf("Failed to read doBefore for %s!\n", task->taskName);
-    //     return -1;
-    // }
-
-    // The last dependency field may be empty, including at EOF.
-    read_field(input, task->doBeforeInput);
-    task->timeSpent = 0;
-    if(fieldEnd == ';'){
-        char timeSpent[MAX_LINE] = "";
-        if(read_field(input, timeSpent) != -1){
-            if(timeSpent[0] != '\0'){
-                task->timeSpent = number(timeSpent);
-            }
-        }
-    }
-
-    // We used https://www.ibm.com/docs/en/zos/3.2.0?topic=functions-strtod-convert-character-string-double
-    // to find the string to double function.
-    task->estTimeToComp = strtod(estTimeToComp, NULL);
-    //task->estTimeToComp = number(estTimeToComp);
-    task->timeRemaining = task->estTimeToComp - task->timeSpent;
-    if(task->timeRemaining < 0){
-        task->timeRemaining = 0;
-    }
-    dueDateCalc(task);
-    return 1;
-}
 
 // Checks if two schedules have completed the same set of tasks.
 int sameSchedule(int *first, int *second){
@@ -281,16 +105,6 @@ int dependenciesMet(int *completedTasks, int taskIndex){
 int isDoable(int *completedTasks, int i, double timeRemaining){
     return !completedTasks[i] && dependenciesMet(completedTasks, i) &&
         tasks[i].timeRemaining <= timeRemaining + 0.000001;
-}
-
-// Returns the index of the task with the given name
-int findTask(char *name){
-    for(int i = 0; i < numTasks; i++){
-        if(strcmp(tasks[i].taskName, name) == 0){
-            return i;
-        }
-    }
-    return -1;
 }
 
 // Each thread has its own currOrder array (0 = unfinished, 1 = completed). Remaining time is determined by
@@ -388,60 +202,8 @@ void setupDependencies(){
     }
 }
 
-// Only main calls this function, after all four threads have finished.
-// No candidate schedules are written to disk.
-void writeSchedule(schedule_t idealSched){
-    FILE *schedule = fopen("schedule.txt", "w");
-    if(schedule == NULL){
-        perror("Failed to open schedule file");
-        exit(1);
-    }
-    fprintf(schedule, "Tasks scheduled: %d\n\n", idealSched.taskCount);
-    for(int j = 0; j < idealSched.taskCount; j++){
-        task_t *task = &tasks[idealSched.taskOrder[j]];
-        fprintf(schedule, "%s:\n", task->taskName);
-        fprintf(schedule, "Due Date: %s\n", task->dueDateInput);
-        fprintf(schedule, "Due Time: %s\n", task->dueTimeInput);
-        fprintf(schedule, "Estimated Time: %f\n", task->estTimeToComp);
-        fprintf(schedule, "Time Spent: %f\n", task->timeSpent);
-        fprintf(schedule, "Remaining Time: %f\n", task->timeRemaining);
-        fprintf(schedule, "Dependent on: %s\n", task->dependentOnInput);
-        fprintf(schedule, "Do Before: %s\n", task->doBeforeInput);
-        if(task->completed){
-            fprintf(schedule, "Completed: Yes\n\n");
-        } else {
-            fprintf(schedule, "Completed: No\n\n");
-        }
-    }
-    double timeLeft = session - sessionElapsed;
-    if(timeLeft < 0){
-        timeLeft = 0; // Ignore tiny floating-point rounding errors.
-    }
-    fprintf(schedule, "Unused session time: %f hours\n\n", timeLeft);
-    int error = ferror(schedule);
-
-    fprintf(schedule, "These are the tasks you completed:\n");
-    int completedCount = 0;
-    double totalTimeSpent = 0;
-
-    for(int i = 0; i < numTasks; i++){
-        if(tasks[i].completed == 1){
-            fprintf(schedule, "Task: %s\n", tasks[i].taskName);
-            fprintf(schedule, "Time Spent: %f\n", tasks[i].timeSpent);
-
-            totalTimeSpent += tasks[i].timeSpent;
-            completedCount++;
-        }
-    }
-
-    fprintf(schedule, "The total number of tasks completed: %d\n", completedCount);
-    fprintf(schedule, "The total time spent: %f\n", totalTimeSpent);
-
-    if(fclose(schedule) != 0 || error){
-        perror("Failed writing schedule");
-    }
-}
-
+//How much time has passed in the session
+double timeElapsed= 0;
 
 // Times how long the task task took to complete and returns the time
 // Looked at the man page for time.h to understand the time functions.
@@ -452,9 +214,9 @@ int timeTask(task_t *task, double timeLimit, schedule_t idealSched){
     double timePassed;
     char choice[MAX_LINE];
 
-    while(sessionElapsed < session){
+    while(timeElapsed < session){
         //Ensures the timer does not go past the end of the session
-        double secondsLeft = (session - sessionElapsed) * 3600.0;
+        double secondsLeft = (session - timeElapsed) * 3600.0;
         double waitTime = timeLimit;
 
         if(waitTime > secondsLeft){
@@ -474,19 +236,19 @@ int timeTask(task_t *task, double timeLimit, schedule_t idealSched){
         // Updates task and session time.
         task->timeSpent += timePassed;
         task->timeRemaining -= timePassed;
-        sessionElapsed += timePassed;
+        timeElapsed += timePassed;
 
         if(task->timeRemaining < 0){
             task->timeRemaining = 0;
         }
         printf("%f minutes have passed.\n ", secondsPassed / 60.0);
-        printf("Total session time passed: %f\n", sessionElapsed * 60.0);
-        printf("Time spent on %s: %f\n", task->taskName, sessionElapsed * 60.0);
+        printf("Total session time passed: %f\n", timeElapsed * 60.0);
+        printf("Time spent on %s: %f\n", task->taskName, timeElapsed * 60.0);
 
         // Updates the schedule file
         writeSchedule(idealSched);
 
-        if(sessionElapsed >= session){
+        if(timeElapsed >= session){
             printf("Your session time window has ended!\n");
             return 1;
         }
@@ -521,144 +283,48 @@ int timeTask(task_t *task, double timeLimit, schedule_t idealSched){
     return 1;
 }
 
-void printCompletedTasks(){
-    printf("These are the tasks you completed:\n");
-    int completedCount = 0;
-    double totalTimeSpent = 0;
+// Only main calls this function, after all four threads have finished.
+// No candidate schedules are written to disk.
+void writeSchedule(schedule_t idealSched){
+    FILE *schedule = fopen("schedule.txt", "w");
+    if(schedule == NULL){
+        perror("Failed to open schedule file");
+        exit(1);
+    }
+    fprintf(schedule, "Tasks scheduled: %d\n\n", idealSched.taskCount);
+    for(int j = 0; j < idealSched.taskCount; j++){
+        task_t *task = &tasks[idealSched.taskOrder[j]];
+        fprintf(schedule, "%s:\n", task->taskName);
+        fprintf(schedule, "Due Date: %s\n", task->dueDateInput);
+        fprintf(schedule, "Due Time: %s\n", task->dueTimeInput);
+        fprintf(schedule, "Estimated Time: %f\n", task->estTimeToComp);
+        fprintf(schedule, "Time Spent: %f\n", task->timeSpent);
+        fprintf(schedule, "Remaining Time: %f\n", task->timeRemaining);
+        fprintf(schedule, "Dependent on: %s\n", task->dependentOnInput);
+        fprintf(schedule, "Do Before: %s\n", task->doBeforeInput);
+        if(task->completed){
+            fprintf(schedule, "Completed: Yes\n\n");
+        } else {
+            fprintf(schedule, "Completed: No\n\n");
+        }
+    }
+    double timeLeft = session - timeElapsed;
+    if(timeLeft < 0){
+        timeLeft = 0; // Ignore tiny floating-point rounding errors.
+    }
+    fprintf(schedule, "Unused session time: %f hours\n\n", timeLeft);
+    int error = ferror(schedule);
+
+    fprintf(schedule, "These are the tasks you completed:\n");
 
     for(int i = 0; i < numTasks; i++){
         if(tasks[i].completed == 1){
-            printf("Task: %s\n", tasks[i].taskName);
-            printf("Time Spent: %f\n", tasks[i].timeSpent);
-
-            totalTimeSpent += tasks[i].timeSpent;
-            completedCount++;
+            fprintf(schedule, "Task: %s\n", tasks[i].taskName);
+            fprintf(schedule, "Time Spent: %f\n", tasks[i].timeSpent);
         }
     }
 
-    printf("The total number of tasks completed: %d\n", completedCount);
-    printf("The total time spent: %f\n", totalTimeSpent);
+    if(fclose(schedule) != 0 || error){
+        perror("Failed writing schedule");
+    }
 }
-
-
-int main(int argc, char **argv){
-
-    if(argc != 3 && argc != 4){
-        fprintf(stderr, "Usage: ./work-scheduler inputFile studySessionLength [numCheckIns]");
-        return 1;
-    }
-
-    session = number(argv[2]);
-    long checkIns = 1;
-    if(argc == 4){
-        char *end;
-        checkIns = strtol(argv[3], &end, 10);
-        if(end == argv[3] || *end != '\0' || checkIns <= 0){
-            perror("Invalid number of check-ins");
-        }
-    }
-
-    FILE *input;
-    input = fopen(argv[1], "r");
-    if(input == NULL){
-        perror("Failed to open input file");
-        return 1;
-    }
-
-    task_t workingTasks[MAX_TASKS] = {0};
-    tasks = workingTasks;
-    task_t task = {0};
-    int result;
-    while((result = read_task(input, &task)) != 0){
-        if(result == -1){
-            printf("failed to read task: %d!\n", numTasks);
-            fclose(input);
-            return 1;
-        }
-        if(result == 2){
-            continue;
-        }
-        if(numTasks >= MAX_TASKS){
-            printf("Too many tasks");
-            fclose(input);
-            return 1;
-        }
-        tasks[numTasks] = task;
-        numTasks++;
-    }
-
-     if(numTasks == 0){
-        printf("There are no tasks!\n");
-        return 1;
-    }
-
-    fclose(input);
-    setupDependencies();
-
-    // split starting tasks among NUM_THREADS threads
-    pthread_t threads[NUM_THREADS];
-    threadArgs_t args[NUM_THREADS];
-    for(int i = 0; i < NUM_THREADS; i++){
-        args[i].tasks = tasks;
-        args[i].start = i * numTasks / NUM_THREADS;
-        args[i].end = (i + 1) * numTasks / NUM_THREADS;
-        if(pthread_create(&threads[i], NULL, threadHelper, &args[i]) != 0){
-            perror("Failed creating thread");
-        }
-    }
-    // Wait for each thread and compare its best schedule with the others.
-    schedule_t idealSched = {0};
-    for(int i = 0; i < NUM_THREADS; i++){
-        if(pthread_join(threads[i], NULL) != 0){
-            perror("Failed joining thread");
-        }
-        if(better(args[i].idealSched, idealSched)){
-            idealSched = args[i].idealSched;
-        }
-    }
-    writeSchedule(idealSched);
-
-    printf("Your schedule has %d task(s):\n", idealSched.taskCount);
-    for(int i = 0; i < idealSched.taskCount; i++){
-        int taskIndex = idealSched.taskOrder[i];
-        printf("%d. %s\n", i + 1, tasks[taskIndex].taskName);
-    }
-
-    // Free memo after threads complete
-    while(memo != NULL){
-        memoEntry_t *next = memo->next;
-        free(memo);
-        memo = next;
-    }
-    pthread_mutex_destroy(&lock);
-
-    double sessions = session * 3600.0 / checkIns;
-
-    // Will time each task in the ideal schedule as the user completes them.
-    for(int i = 0; i < idealSched.taskCount; i++){
-        if(sessionElapsed >= session){
-            printf("Your work session has ended.\n");
-            break;
-        }
-
-        int taskIndex = idealSched.taskOrder[i];
-        int result = timeTask(&tasks[taskIndex], sessions, idealSched);
-
-        writeSchedule(idealSched);
-
-        if(result == 0){
-            printf("The program stopped. Your schedule has been saved.\n");
-            break;
-        }
-
-        if(i == idealSched.taskCount - 1 && sessionElapsed < session){
-            printf("You have no other tasks in your schedule");
-            break;
-        }
-    }
-
-    printCompletedTasks();
-
-    return 0;
-}
-

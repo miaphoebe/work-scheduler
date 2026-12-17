@@ -4,18 +4,18 @@ task1:
 Due Date: 12/01/2026
 Due Time: 23:59
 Estimated Time: 1.000000
-Time Spent: 0.000000
-Remaining Time: 1.000000
+Time Spent: 0.016667
+Remaining Time: 0.983333
 Dependent on: 
 Do Before: 
-Completed: No
+Completed: Yes
 
 task4:
 Due Date: 12/10/2026
 Due Time: 13:59
 Estimated Time: 1.000000
-Time Spent: 0.000000
-Remaining Time: 1.000000
+Time Spent: 0.016667
+Remaining Time: 0.983333
 Dependent on: 
 Do Before: task2
 Completed: No
@@ -24,14 +24,16 @@ task2:
 Due Date: 12/15/2026
 Due Time: 13:59
 Estimated Time: 1.000000
-Time Spent: 0.000000
-Remaining Time: 1.000000
+Time Spent: 0.016667
+Remaining Time: 0.983333
 Dependent on: task4
 Do Before: 
-Completed: No
+Completed: Yes
 
-Unused session time: 3.000000 hours
+Unused session time: 2.950000 hours
 
 These are the tasks you completed:
-The total number of tasks completed: 0
-The total time spent: 0.000000
+Task: task1
+Time Spent: 0.016667
+Task: task2
+Time Spent: 0.016667
