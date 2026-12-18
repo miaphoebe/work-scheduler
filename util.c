@@ -186,7 +186,7 @@ void readCompletedTasks()
         perror("Failed to open completed tasks file");
         exit(1);
     }
-    rewind(completed);
+    rewind(completed); // https://www.geeksforgeeks.org/c/rewind-in-c/
     task_t task = {0};
     int result;
     while ((result = read_task(completed, &task)) == 1)
@@ -214,6 +214,7 @@ void markCompleted(task_t *task)
         return;
     }
     time_t now = time(NULL);
+    // for converting times and dates: https://stackoverflow.com/questions/44768107/c-how-to-obtain-a-time-in-c-using-a-struct
     struct tm *date = localtime(&now);
     if (date == NULL ||
         strftime(task->completedDate, MAX_LINE, "%m/%d/%Y", date) == 0 ||
