@@ -1,5 +1,5 @@
 # work-scheduler
-
+Authors: Mia Hoffmann Kamrat and Breanna Sanders
 # how to run
 compile using `make`
 run `./work-scheduler <inputFileName> <studySessionLen> [<numCheckIns>]`
